@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from mmscan.airports import airport_search_text, place_name
 from mmscan.config import REGIONS, Config
 from mmscan.scoring import Scored
 
@@ -23,11 +24,18 @@ def in_regions(results: list[Scored], cfg: Config, direction: str = "") -> list[
 
 def place_options(results: list[Scored], cfg: Config) -> list[dict]:
     """What the Origin and Destination pickers offer: the regions on offer, the configured
-    subregions, then every airport seen in `results` (with its region)."""
+    subregions, then every airport seen in `results` (with its region). An airport is labelled
+    `City (CODE)`; `search` is the text typing is matched against (city, airport name, country)."""
     regions = sorted({r for p in cfg.region_pairs for r in (p.origin, p.destination)})
-    out = [{"value": r, "label": r, "kind": "Region", "hint": ""} for r in regions]
+    out = [{"value": r, "label": r, "kind": "Region", "hint": "", "search": ""} for r in regions]
     out += [
-        {"value": k, "label": k.replace("_", " ").title(), "kind": "Region", "hint": ""}
+        {
+            "value": k,
+            "label": k.replace("_", " ").title(),
+            "kind": "Region",
+            "hint": "",
+            "search": "",
+        }
         for k in sorted(cfg.subregions)
     ]
     airports: dict[str, str] = {}
@@ -37,7 +45,13 @@ def place_options(results: list[Scored], cfg: Config) -> list[dict]:
         if s.destination:
             airports.setdefault(s.destination, s.destination_region or "")
     out += [
-        {"value": code, "label": code, "kind": "Airport", "hint": region}
+        {
+            "value": code,
+            "label": place_name(code),
+            "kind": "Airport",
+            "hint": region,
+            "search": airport_search_text(code),
+        }
         for code, region in sorted(airports.items())
     ]
     return out

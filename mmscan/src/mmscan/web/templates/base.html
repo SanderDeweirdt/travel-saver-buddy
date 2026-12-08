@@ -66,6 +66,10 @@ button:hover, .btn:hover { background: var(--surface-2); }
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; box-shadow: var(--shadow); }
 .filters label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--ink-2); }
 .filters select { width: 100%; }
+.swap-pair { grid-column: span 2; display: flex; gap: 6px; align-items: end; }
+.swap-pair > label { flex: 1; min-width: 0; }
+.swap { min-height: 34px; padding: 4px 10px; font-size: 16px; justify-content: center; }
+@media (max-width: 520px) { .swap-pair { grid-column: 1 / -1; } }
 .combo { position: relative; display: block; font-weight: 400; }
 .combo-input { width: 100%; }
 .combo-list { position: absolute; z-index: 30; left: 0; right: 0; top: 100%; margin: 2px 0 0; padding: 4px; list-style: none;
@@ -228,6 +232,14 @@ document.addEventListener("pointermove", e => {
   tip.style.top = e.clientY + 14 + "px";
 });
 
+document.querySelectorAll("[data-swap]").forEach(btn => btn.addEventListener("click", () => {
+  const pair = [...btn.closest(".swap-pair").querySelectorAll(".combo")].map(box => ({
+    hidden: box.querySelector("input[type=hidden]"), input: box.querySelector(".combo-input")}));
+  if (pair.length !== 2) return;
+  [pair[0].hidden.value, pair[1].hidden.value] = [pair[1].hidden.value, pair[0].hidden.value];
+  [pair[0].input.value, pair[1].input.value] = [pair[1].input.value, pair[0].input.value];
+}));
+
 document.querySelectorAll(".combo").forEach(box => {
   const places = JSON.parse(box.dataset.places || "[]");
   const hidden = box.querySelector("input[type=hidden]");
@@ -240,7 +252,7 @@ document.querySelectorAll(".combo").forEach(box => {
   const choose = p => { hidden.value = p.value; input.value = p.label; close(); };
   const render = () => {
     const q = input.value.trim().toLowerCase();
-    shown = places.filter(p => !q || (p.label + " " + p.value + " " + p.hint).toLowerCase().includes(q)).slice(0, 60);
+    shown = places.filter(p => !q || (p.label + " " + (p.search || "") + " " + p.value + " " + p.hint).toLowerCase().includes(q)).slice(0, 60);
     list.innerHTML = "";
     let kind = null;
     shown.forEach((p, i) => {

@@ -9,12 +9,19 @@
   </span></label>
 {% endmacro %}
 
+{% macro swap() %}
+<button type="button" class="btn swap" data-swap aria-label="Swap origin and destination" title="Swap origin and destination">⇄</button>
+{% endmacro %}
+
 {% macro fields(f, cabins, places, sorts) %}
 <label>Cabin
   <select name="cabin"><option value="all">All cabins</option>
     {% for c in cabins %}<option value="{{ c }}" {{ 'selected' if f.cabin == c }}>{{ c|capitalize }}</option>{% endfor %}</select></label>
+<div class="swap-pair">
 {{ place("origin", "Origin", f.origin, places) }}
+{{ swap() }}
 {{ place("destination", "Destination", f.destination, places) }}
+</div>
 <label>Travellers
   <select name="pax">{% for n in range(1, 10) %}<option value="{{ n }}" {{ 'selected' if f.pax == n }}>{{ n }}</option>{% endfor %}</select></label>
 <label>Sort

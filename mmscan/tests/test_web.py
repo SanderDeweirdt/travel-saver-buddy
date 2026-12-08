@@ -618,3 +618,28 @@ def test_watchlist_item_page_shows_city_and_code(client, db):
     item = Store(db, readonly=True).watch_items()[0]
     detail = client.get(f"/watchlist/{item['id']}").text
     assert f"<h1>{MUC_SIN}</h1>" in detail
+
+
+def _places(page: str) -> list[dict]:
+    import html
+    import json
+    import re
+
+    m = re.search(r"data-places='([^']*)'", page)
+    return json.loads(html.unescape(m.group(1)))
+
+
+def test_pickers_offer_city_and_code_and_search_names(deals_client):
+    places = _places(deals_client.get("/overview?cabin=all&fresh=0").text)
+    by_value = {p["value"]: p for p in places}
+    assert by_value["MUC"]["label"] == "Munich (MUC)" and by_value["MUC"]["kind"] == "Airport"
+    assert "munich" in by_value["MUC"]["search"] and "singapore" in by_value["SIN"]["search"]
+    assert by_value["Europe"]["label"] == "Europe" and by_value["Europe"]["search"] == ""
+
+
+def test_filters_have_one_swap_button_between_origin_and_destination(deals_client):
+    page = deals_client.get("/overview?cabin=all&fresh=0").text
+    button = 'class="btn swap"'  # not "data-swap": the page script selects on that too
+    assert page.count(button) == 1
+    assert page.index('name="origin"') < page.index(button) < page.index('name="destination"')
+    assert 'aria-label="Swap origin and destination"' in page
