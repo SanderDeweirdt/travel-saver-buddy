@@ -214,6 +214,7 @@ def test_message_and_notify_run_include_trips(default_config_dict, store):
     assert n >= 1
     text = " ".join(b["text"]["text"] for b in payload["blocks"] if b["type"] == "section")
     assert "Family stay" in text and "2 travellers" in text and "Cheaper (was" in text
+    assert "Munich (MUC) → Singapore (SIN)" in text and "Singapore (SIN) → Munich (MUC)" in text
     alerts = trip_alerts(store, cfg, run, NOW)
     msg = build_message([], run, cfg, NOW, alerts)
     assert msg["text"] == "mmscan: 1 new or cheaper award"

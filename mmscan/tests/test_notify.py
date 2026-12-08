@@ -46,7 +46,7 @@ def test_message_lists_alerts_and_disclaimer(default_config_dict):
     assert msg["text"] == "mmscan: 3 new or cheaper awards"
     sections = [b for b in msg["blocks"] if b["type"] == "section"]
     assert len(sections) == 2
-    assert "MUC→SIN" in sections[0]["text"]["text"]
+    assert "Munich (MUC) → Singapore (SIN)" in sections[0]["text"]["text"]
     assert "60,000 mi + €50 fees = *€600*" in sections[0]["text"]["text"]
     assert "<https://book.test/x|Book>" in sections[0]["text"]["text"]
     footer = msg["blocks"][-1]["elements"][0]["text"]
@@ -228,7 +228,7 @@ def test_new_deal_message_has_usual_price_and_a_link_to_check(tmp_path, default_
     n, _ = notify_run(store, cfg, run, NOW, URL, httpx.MockTransport(handler))
     assert n == 1 and len(sent) == 1
     text = sent[0]["blocks"][1]["text"]["text"]
-    assert "New deal" in text and "MUC→SIN" in text and "2027-02-01" in text
+    assert "New deal" in text and "Munich (MUC) → Singapore (SIN)" in text and "2027-02-01" in text
     assert "vs usual €" in text and "chart price" in text
     assert "<https://mm.test/?o=MUC&d=SIN&t=2027-02-01&c=E&n=1|Check on Miles & More>" in text
     assert sent[0]["text"] == "mmscan: 1 new deal"
@@ -287,3 +287,13 @@ def test_storage_warning_only_past_the_threshold(default_config_dict):
     assert low["pct"] == 60 and storage_warning(low, cfg) is None
     high = storage_usage({"total_bytes": int(4.5 * gb), "tables": []}, cfg)
     assert "90%" in storage_warning(high, cfg) and "4.5 of 5 GB" in storage_warning(high, cfg)
+
+
+def test_alert_names_are_escaped_for_slack(monkeypatch, default_config_dict):
+    from mmscan import airports
+
+    table = {"MUC": {"city": "A&B <C>", "name": "x"}, "SIN": {"city": "Singapore", "name": "y"}}
+    monkeypatch.setattr(airports, "_table", lambda: table)
+    cfg = config(default_config_dict)
+    text = build_message([row("New")], 7, cfg, NOW)["blocks"][1]["text"]["text"]
+    assert "A&amp;B &lt;C&gt; (MUC) → Singapore (SIN)" in text and "<C>" not in text
