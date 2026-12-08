@@ -17,6 +17,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from mmscan.config import Config, ConfigError, load_config
 from mmscan.fares import CsvFareSource
 from mmscan.links import mm_link
+from mmscan.airports import place_name
 from mmscan.offers import ensure_current, rebuild_current
 from mmscan.report import DISCLAIMER, SHORTLIST_COLUMNS, row_values, shortlist, write_report
 from mmscan.store import FULL_RUNS, Store, read_overrides
@@ -72,6 +73,7 @@ def create_app(settings: WebSettings) -> FastAPI:
     templates = Jinja2Templates(directory=str(HERE / "templates"))
     templates.env.filters["money"] = _fmt_money
     templates.env.filters["when"] = _fmt_time
+    templates.env.filters["place"] = place_name
     templates.env.globals["mm_link"] = lambda s, pax=1: mm_link(cfg, s, pax)
     limiter = LoginLimiter()
     cfg: Config = load_config(settings.config_path, read_overrides(settings.database))

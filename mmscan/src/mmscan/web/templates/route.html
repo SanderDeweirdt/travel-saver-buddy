@@ -1,9 +1,10 @@
 {% extends "base.html" %}
-{% block title %}{{ origin }}→{{ destination }} · mmscan{% endblock %}
+{% block title %}{{ origin|place }} → {{ destination|place }} · mmscan{% endblock %}
 {% block body %}
 <p class="sub" style="margin:0 0 6px"><a href="/overview">← All flights</a></p>
 <div class="page-head">
-  <h1>{{ origin }} → {{ destination }} <span class="tag plain">{{ cabin }}</span></h1>
+  <h1>{{ origin|place }} → {{ destination|place }} <span class="tag plain">{{ cabin }}</span></h1>
+  <a class="btn sm" href="/route/{{ destination }}/{{ origin }}/{{ cabin }}">⇄ Reverse route</a>
 </div>
 <div class="banner" role="note">{{ disclaimer }}</div>
 {% if points %}

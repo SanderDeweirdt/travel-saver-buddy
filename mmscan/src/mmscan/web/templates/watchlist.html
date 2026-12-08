@@ -33,13 +33,13 @@
 <tbody>
 {% for i in items %}
 <tr>
-  <td data-label="Route" class="route"><a href="/watchlist/{{ i.id }}">{{ i.origin }}→{{ i.destination }}</a></td>
+  <td data-label="Route" class="route"><a href="/watchlist/{{ i.id }}">{{ i.origin|place }} → {{ i.destination|place }}</a></td>
   <td data-label="Departure" class="nowrap">{{ i.date_from }}{% if i.date_to != i.date_from %} to {{ i.date_to }}{% endif %}{% if i.past %} <span class="chip bad">passed</span>{% endif %}</td>
   <td data-label="Flights" class="n">{{ i.flights }}</td>
   <td data-label="Cheapest €" class="n">{% if i.cheapest %}<b>{{ i.party_cheapest|money }}</b> <span class="muted">{{ i.cheapest.date }}</span>{% else %}–{% endif %}</td>
   <td data-label=""><span style="display:inline-flex;gap:6px">
     <a class="btn sm" href="/watchlist/{{ i.id }}">View</a>
-    <form method="post" action="/watchlist/{{ i.id }}/delete" style="margin:0"><button class="btn sm" type="submit" aria-label="Remove {{ i.origin }} to {{ i.destination }}">Remove</button></form>
+    <form method="post" action="/watchlist/{{ i.id }}/delete" style="margin:0"><button class="btn sm" type="submit" aria-label="Remove {{ i.origin|place }} to {{ i.destination|place }}">Remove</button></form>
   </span></td>
 </tr>
 {% else %}<tr><td class="empty" colspan="5">{% if f.origin or f.destination or f.cabin or f.pax > 1 %}Nothing matches these filters.{% else %}Nothing on the watchlist yet. Add a flight above.{% endif %}</td></tr>{% endfor %}

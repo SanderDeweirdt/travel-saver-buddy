@@ -15,6 +15,8 @@ from tests.helpers import avail, config, trip
 
 ROOT = Path(__file__).resolve().parents[1]
 PASSWORD = "correct horse"
+MUC_SIN = "Munich (MUC) → Singapore (SIN)"  # how the pages name a route: city and code
+MUC_KUL = "Munich (MUC) → Kuala Lumpur (KUL)"
 NOW = datetime.now(UTC)
 
 
@@ -285,7 +287,7 @@ def test_usd_rate_warning_when_old(default_config_dict):
 def test_all_routes_lists_every_flight_not_one_per_route(deals_client):
     r = deals_client.get("/overview?cabin=all&fresh=0&pax=1")
     assert r.status_code == 200
-    assert r.text.count("MUC→SIN") == 8  # eight dates, one row each
+    assert r.text.count(MUC_SIN) == 8  # eight dates, one row each
     assert "Nothing matches" in deals_client.get("/overview?fresh=0").text  # default cabin economy
     assert (
         "Nothing matches"
@@ -295,10 +297,10 @@ def test_all_routes_lists_every_flight_not_one_per_route(deals_client):
 
 def test_overview_filters_by_region_or_airport(deals_client):
     base = "/overview?cabin=all&fresh=0&pax=1"
-    assert deals_client.get(base + "&origin=MUC&destination=SIN").text.count("MUC→SIN") == 8
-    assert deals_client.get(base + "&origin=Europe&destination=Asia").text.count("MUC→SIN") == 8
+    assert deals_client.get(base + "&origin=MUC&destination=SIN").text.count(MUC_SIN) == 8
+    assert deals_client.get(base + "&origin=Europe&destination=Asia").text.count(MUC_SIN) == 8
     assert (
-        deals_client.get(base + "&origin=Europe&destination=southeast_asia").text.count("MUC→SIN")
+        deals_client.get(base + "&origin=Europe&destination=southeast_asia").text.count(MUC_SIN)
         == 8
     )
     for q in ("origin=FRA", "destination=KUL", "origin=Asia", "destination=Europe"):
@@ -310,7 +312,7 @@ def test_overview_filters_by_region_or_airport(deals_client):
 
 def test_hide_chart_deals_toggle(deals_client):
     assert "Nothing matches" in deals_client.get("/overview?cabin=all&fresh=0&nochart=1").text
-    assert "MUC→SIN" in deals_client.get("/overview?cabin=all&fresh=0&chart=1").text
+    assert MUC_SIN in deals_client.get("/overview?cabin=all&fresh=0&chart=1").text
     both = deals_client.get("/overview?cabin=all&fresh=0&chart=1&nochart=1").text
     assert "Nothing matches" in both  # hide wins over chart-only
 
@@ -372,7 +374,7 @@ def test_deals_pages_show_a_newer_watch_price_without_a_run_label(db, default_co
     text = c.get("/overview?cabin=all&fresh=0&pax=1").text
     assert "Run #" not in text  # pages no longer belong to one run
     # Same flight date as the fixture's: the watch run's price replaces the older 58,000.
-    assert "MUC→SIN" in text and "50,000" in text and "58,000" not in text
+    assert MUC_SIN in text and "50,000" in text and "58,000" not in text
 
 
 def test_data_page_shows_routes_tracked(client):
@@ -537,7 +539,7 @@ def test_watchlist_item_can_be_added_listed_opened_and_removed(client, db):
     item = Store(db, readonly=True).watch_items()[0]
     assert (item["origin"], item["destination"]) == ("MUC", "SIN")  # codes are upper-cased
     listing = client.get("/watchlist").text
-    assert "MUC→SIN" in listing and "2026-12-01 to 2026-12-31" in listing
+    assert MUC_SIN in listing and "2026-12-01 to 2026-12-31" in listing
     assert f'href="/watchlist/{item["id"]}"' in listing
     detail = client.get(f"/watchlist/{item['id']}")
     assert detail.status_code == 200 and "58,000" in detail.text  # the fixture flight fits
@@ -562,11 +564,11 @@ def test_watchlist_filters(client, db):
     _add(client)
     _add(client, destination="KUL")
     page = client.get("/watchlist").text
-    assert "MUC→SIN" in page and "MUC→KUL" in page and 'name="origin"' in page
+    assert MUC_SIN in page and MUC_KUL in page and 'name="origin"' in page
     only = client.get("/watchlist?destination=SIN").text
-    assert "MUC→SIN" in only and "MUC→KUL" not in only
+    assert MUC_SIN in only and MUC_KUL not in only
     assert "Nothing matches" in client.get("/watchlist?origin=FRA").text
-    assert "MUC→SIN" in client.get("/watchlist?origin=Europe&destination=Asia&sort=total").text
+    assert MUC_SIN in client.get("/watchlist?origin=Europe&destination=Asia&sort=total").text
     assert "58,000" not in client.get("/watchlist?cabin=economy").text  # business flight only
     assert client.get("/watchlist?sort=bogus&pax=99").status_code == 200
 
@@ -594,3 +596,25 @@ def test_watchlist_requires_login(client):
     ):
         r = getattr(client, method)(path, follow_redirects=False)
         assert r.status_code == 303 and r.headers["location"].startswith("/login")
+
+
+def test_tables_titles_and_links_use_city_and_code(deals_client):
+    page = deals_client.get("/overview?cabin=all&fresh=0&pax=1").text
+    assert MUC_SIN in page
+    assert 'href="/route/MUC/SIN/business"' in page  # links keep the bare codes
+    route = deals_client.get("/route/MUC/SIN/business").text
+    assert f"<h1>{MUC_SIN}" in route
+    assert f"<title>{MUC_SIN}" in route
+
+
+def test_route_page_links_to_the_reverse_route(deals_client):
+    route = deals_client.get("/route/MUC/SIN/business").text
+    assert 'href="/route/SIN/MUC/business"' in route and "Reverse route" in route
+
+
+def test_watchlist_item_page_shows_city_and_code(client, db):
+    login(client)
+    _add(client)
+    item = Store(db, readonly=True).watch_items()[0]
+    detail = client.get(f"/watchlist/{item['id']}").text
+    assert f"<h1>{MUC_SIN}</h1>" in detail

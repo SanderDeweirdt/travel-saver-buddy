@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% block title %}{{ item.origin }}→{{ item.destination }} · mmscan{% endblock %}
+{% block title %}{{ item.origin|place }} → {{ item.destination|place }} · mmscan{% endblock %}
 {% block body %}
 <p class="sub" style="margin:0 0 6px"><a href="/watchlist">← Flight watchlist</a></p>
 <div class="page-head">
-  <h1>{{ item.origin }}→{{ item.destination }}</h1>
+  <h1>{{ item.origin|place }} → {{ item.destination|place }}</h1>
   <span class="sub">Departing {{ item.date_from }}{% if item.date_to != item.date_from %} to {{ item.date_to }}{% endif %}
     · {{ view.rows|length }} flight{{ "s" if view.rows|length != 1 }}{% if view.updated %} · prices as of {{ view.updated|when }} UTC{% endif %}</span>
 </div>
