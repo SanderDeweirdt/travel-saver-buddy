@@ -9,6 +9,7 @@ statements serves both backends.
 from __future__ import annotations
 
 import re
+import time
 from collections.abc import Iterable, Sequence
 from functools import lru_cache
 from typing import Any
@@ -73,9 +74,24 @@ def _row_factory(cursor):
     return lambda values: cls(values)
 
 
+CONNECT_ATTEMPTS = 6
+CONNECT_WAIT_SECONDS = 10  # a database that sleeps when idle takes a moment to wake on first use
+
+
+def _connect(url: str):
+    """Connect, retrying while the database is waking up. Every other error is raised at once."""
+    for attempt in range(1, CONNECT_ATTEMPTS + 1):
+        try:
+            return psycopg.connect(url, row_factory=_row_factory, connect_timeout=30)
+        except psycopg.OperationalError:
+            if attempt == CONNECT_ATTEMPTS:
+                raise
+            time.sleep(CONNECT_WAIT_SECONDS)
+
+
 class PgConnection:
     def __init__(self, url: str, readonly: bool = False):
-        self._conn = psycopg.connect(url, row_factory=_row_factory)
+        self._conn = _connect(url)
         if readonly:
             self._conn.read_only = True
 

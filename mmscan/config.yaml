@@ -88,6 +88,13 @@ region_pairs:
   - {origin: Asia, destination: Europe}
   - {origin: Asia, destination: Asia}
 
+# Weekdays (UTC, mon..sun) on which a pair within one region, here Asia to Asia, is scanned. It is
+# the biggest part of the nightly scan and its prices move slowly, and Railway bills the database
+# memory that scan fills: weekly keeps the project under budget. Europe/Asia pairs run every night.
+# The cron fires at 00:07 UTC, so sun means the night between Saturday and Sunday. Every day:
+# [mon, tue, wed, thu, fri, sat, sun].
+within_region_days: [sun]
+
 # The API's regions are continents. Subregions refine them by airport list.
 subregions:
   southeast_asia: [SIN, KUL, BKK, MNL, CGK, SGN, HAN, DPS, HKT, PEN, CEB]

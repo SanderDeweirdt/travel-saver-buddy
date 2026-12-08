@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from mmscan.baseline import baseline_for, build_baselines, thin_routes
 from mmscan.config import Config
 from mmscan.deals import rank_deals, saving_verdict
-from mmscan.offers import load_current, route_points
+from mmscan.offers import current_stats, load_current, route_points
 from mmscan.overview import directions, in_regions, matches_place, place_options
 from mmscan.report import _age_hours
 from mmscan.scoring import rank_key
@@ -48,6 +48,9 @@ def recent_runs(store: Store, limit: int = 100) -> list[dict]:
 
 def last_update(store: Store) -> str | None:
     """When a price on the pages was last confirmed by a scan; None before the first one."""
+    stats = current_stats(store)
+    if stats is not None:
+        return stats["last_update"]
     row = store.conn.execute("SELECT max(last_seen) FROM current_offers").fetchone()
     return row[0]
 
@@ -120,7 +123,11 @@ def watch_items_view(
 
 def watch_item_view(store: Store, cfg: Config, item: dict, now: datetime) -> dict:
     """The flights that fit one watchlist item: its airports, any cabin, inside its dates."""
-    fits = [s for s in load_current(store) if _item_matches(item, s)]
+    fits = [
+        s
+        for s in load_current(store, origin=item["origin"], destination=item["destination"])
+        if _item_matches(item, s)
+    ]
     fits.sort(key=lambda s: (s.date or "", s.total_eur))
     rows = [
         {
@@ -150,11 +157,7 @@ def route_history(
     store: Store, cfg: Config, origin: str, destination: str, cabin: str, now: datetime
 ) -> dict:
     points = route_points(store, cfg, origin, destination, cabin, now)
-    current = [
-        s
-        for s in load_current(store)
-        if (s.origin, s.destination, s.cabin) == (origin, destination, cabin)
-    ]
+    current = load_current(store, origin=origin, destination=destination, cabin=cabin)
     baselines = build_baselines(current, cfg)
     here = list(baselines.values())  # one per pricing group
     usual = max((b for b in here if b.ready), key=lambda b: b.n, default=None)
@@ -211,6 +214,9 @@ def carrier_trust(checks: list[dict], cfg: Config) -> list[dict]:
 def routes_view(store: Store) -> dict:
     """How much the pages cover: airport-to-airport routes with a current price, and the flights
     (route, date, cabin) on offer."""
+    stats = current_stats(store)
+    if stats is not None:
+        return {"routes": stats["routes"], "flights": stats["flights"]}
     routes = store.conn.execute(
         "SELECT count(*) FROM (SELECT DISTINCT origin, destination FROM current_offers "
         "WHERE origin IS NOT NULL) AS pairs"
