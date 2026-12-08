@@ -26,7 +26,7 @@
 {% for d in view.deals %}{% set s = d.s %}
 <tr>
   <td data-label="Verdict" class="verdict">{% if d.verdict %}<span class="tag {{ 'deal' if d.verdict in ('Great deal', 'Good deal') else 'worth' if d.verdict == 'Marginal' else 'over' }}">{{ d.verdict }}</span>{% else %}<span class="muted">Building history</span>{% endif %}</td>
-  <td data-label="Route" class="route"><a href="/route/{{ s.origin }}/{{ s.destination }}/{{ s.cabin }}">{{ s.origin }}→{{ s.destination }}</a> <span class="muted">{{ s.cabin }}{% if s.carriers %} · {{ s.carriers }}{% endif %}</span></td>
+  <td data-label="Route" class="route"><a href="/route/{{ s.origin }}/{{ s.destination }}/{{ s.cabin }}">{{ s.origin|place }} → {{ s.destination|place }}</a> <span class="muted">{{ s.cabin }}{% if s.carriers %} · {{ s.carriers }}{% endif %}</span></td>
   <td data-label="Date" class="nowrap">{{ s.date }}</td>
   <td data-label="Miles" class="n">{{ "{:,}".format(d.party_miles) }} <span class="muted">{{ program_label(d.s.source) }}</span></td>
   <td data-label="Fees €" class="n">{{ d.party_fees|money }}</td>

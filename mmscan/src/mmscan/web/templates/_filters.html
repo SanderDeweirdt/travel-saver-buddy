@@ -1,20 +1,27 @@
 {# Shared filter fields: Cabin, Origin, Destination, Travellers, Sort. #}
-{% macro place(name, label, value, places) %}
+{% macro place(name, label, value, places, placeholder="Any region or airport") %}
 <label>{{ label }}
   <span class="combo" data-places='{{ places|tojson|forceescape }}'>
     <input type="hidden" name="{{ name }}" value="{{ value }}">
     <input type="text" class="combo-input" role="combobox" aria-expanded="false" aria-autocomplete="list"
-           autocomplete="off" placeholder="Any region or airport" value="{{ value }}">
+           autocomplete="off" placeholder="{{ placeholder }}" value="{{ value }}">
     <ul class="combo-list" role="listbox" hidden></ul>
   </span></label>
+{% endmacro %}
+
+{% macro swap() %}
+<button type="button" class="btn swap" data-swap aria-label="Swap origin and destination" title="Swap origin and destination">⇄</button>
 {% endmacro %}
 
 {% macro fields(f, cabins, places, sorts) %}
 <label>Cabin
   <select name="cabin"><option value="all">All cabins</option>
     {% for c in cabins %}<option value="{{ c }}" {{ 'selected' if f.cabin == c }}>{{ c|capitalize }}</option>{% endfor %}</select></label>
+<div class="swap-pair">
 {{ place("origin", "Origin", f.origin, places) }}
+{{ swap() }}
 {{ place("destination", "Destination", f.destination, places) }}
+</div>
 <label>Travellers
   <select name="pax">{% for n in range(1, 10) %}<option value="{{ n }}" {{ 'selected' if f.pax == n }}>{{ n }}</option>{% endfor %}</select></label>
 <label>Sort

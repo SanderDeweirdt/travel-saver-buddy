@@ -3,6 +3,15 @@ revision = 3
 requires-python = "==3.12.*"
 
 [[package]]
+name = "airportsdata"
+version = "20261207"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/78/bf/79a20d7d22634dec93853ba4b233bcaad67fa0da5fff637130d304d16d84/airportsdata-20261207.tar.gz", hash = "sha256:90863fb60d125909514e80f5de9cf4a272cc37d0355482ff5cf2a3937761a328", size = 950797, upload-time = "2026-12-07T11:02:55.053Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/46/ce/0efd4c10a53d90dacc6d21dd5cdf04fecfeb99c2005ca8321198aee87705/airportsdata-20261207-py3-none-any.whl", hash = "sha256:8cae9fd49850c14f905928b4ecfa66cf56e846ecedc4060ff7ca9edab8a530a9", size = 938155, upload-time = "2026-12-07T11:02:53.544Z" },
+]
+
+[[package]]
 name = "annotated-doc"
 version = "0.0.5"
 source = { registry = "https://pypi.org/simple" }
@@ -211,6 +220,7 @@ name = "mmscan"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "airportsdata" },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "itsdangerous" },
@@ -233,6 +243,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "airportsdata", specifier = ">=20240101" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "itsdangerous", specifier = ">=2.2" },

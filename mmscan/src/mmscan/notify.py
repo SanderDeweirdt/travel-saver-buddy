@@ -10,6 +10,7 @@ from pathlib import Path
 import httpx
 from dotenv import load_dotenv
 
+from mmscan.airports import place_name
 from mmscan.baseline import build_baselines
 from mmscan.config import Config
 from mmscan.deals import Deal, rank_deals
@@ -94,11 +95,15 @@ def _esc(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
+def _route(origin: str, destination: str) -> str:
+    return f"{_esc(place_name(origin))} → {_esc(place_name(destination))}"
+
+
 def _line(s: Scored) -> str:
     label = s.change if s.verdict == SKIP else f"{s.change} {s.verdict}"
     seats = s.seats if s.seats is not None else "unknown"
     stops = "direct" if s.stops == 0 else f"{s.stops} stop{'s' if s.stops != 1 else ''}"
-    route = f"{s.origin}→{s.destination}"
+    route = _route(s.origin, s.destination)
     parts = [
         f"*{_esc(label)}* · {route} · {s.date} · {s.cabin}",
         f"{s.miles:,} mi + €{s.fees_eur:.0f} fees = *€{s.total_eur:.0f}*",
@@ -121,7 +126,7 @@ def _deal_line(d: Deal, cfg: Config) -> str:
     stops = "direct" if s.stops == 0 else f"{s.stops} stop{'s' if s.stops != 1 else ''}"
     seats = s.seats if s.seats is not None else "unknown"
     tag = "chart price" if d.verified else "⚠ unverified (dynamic price, cached miles can be low)"
-    route = f"{s.origin}→{s.destination}"
+    route = _route(s.origin, s.destination)
     head = f"*New deal · {d.save_pct:.0f}% below usual* · {route} · {s.date} · {s.cabin}"
     money = (
         f"{s.miles:,} mi + €{s.fees_eur:.0f} fees = *€{s.total_eur:.0f}* "
@@ -137,9 +142,9 @@ def _trip_line(a: TripAlert) -> str:
     p = a.pair
     label = a.change + (f" (was €{a.was:,.0f})" if a.was is not None else "")
     head = f"*{_esc(label)}* · {_esc(p.trip)} · {p.cabin}"
-    legs = [f"Out {p.out.date} {p.out.origin}→{p.out.destination}"]
+    legs = [f"Out {p.out.date} {_route(p.out.origin, p.out.destination)}"]
     if p.back:
-        legs.append(f"Back {p.back.date} {p.back.origin}→{p.back.destination}")
+        legs.append(f"Back {p.back.date} {_route(p.back.origin, p.back.destination)}")
         legs.append(f"{p.stay_days} days")
     money = (
         f"{p.seats} travellers: {p.miles_pp * p.seats:,} mi + €{p.fees_pp * p.seats:,.0f} fees = "
