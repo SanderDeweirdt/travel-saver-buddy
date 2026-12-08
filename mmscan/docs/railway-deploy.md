@@ -32,8 +32,10 @@ web service. Both services build the same image from `mmscan/Dockerfile`.
      without it every scan logs a "notify failed" warning and posts nothing (the scan itself still
      succeeds)
 
-Each run does `mmscan run` (the full daily scan: all `region_pairs`, including Asia to Asia, plus
-the watchlist). There is no hourly `mmscan watch`; `cron.sh` also checks the hour, so the full scan
+Each run does `mmscan run` (the full daily scan: all `region_pairs` plus the watchlist). Asia to
+Asia, the biggest part, runs only on the weekdays in `within_region_days` (Sunday in `config.yaml`);
+every other pair runs each night. The scoring and the writes work in batches of a few thousand rows,
+because Railway bills the database's memory and a whole-table query fills it for hours. There is no hourly `mmscan watch`; `cron.sh` also checks the hour, so the full scan
 runs only at 00 UTC even if the schedule is ever set to hourly.
 The one exception is a new deployment: on the first tick after each deploy, `cron.sh` runs the full
 scan too (`mmscan deploy-pending` checks `RAILWAY_DEPLOYMENT_ID` against earlier runs). This needs
@@ -92,7 +94,7 @@ The new `price_checks` table is created automatically the next time either servi
 ## 4c. Keeping the database small
 
 Per-run copies (`availabilities`, `results`) are purged after 14 days, trip details after 30 days and
-price history after 180. Postgres does not hand the freed space back to the volume by itself, so
+price history after 90 (`store.HISTORY_DAYS`). Postgres does not hand the freed space back to the volume by itself, so
 `deploy/cron.sh` runs `mmscan vacuum` (VACUUM FULL, one table at a time) on the 1st of each month
 after the scan. Set `storage.limit_gb` in `config.yaml` to the volume size: the Data page shows the
 database against it and Slack warns after a scan once it passes `storage.warn_pct`. To reclaim space

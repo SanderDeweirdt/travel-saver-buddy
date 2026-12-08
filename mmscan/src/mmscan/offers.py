@@ -25,7 +25,7 @@ from mmscan.scoring import (
     score_rows,
     total_cost_eur,
 )
-from mmscan.store import Store
+from mmscan.store import HISTORY_DAYS, Store
 
 _CURRENT_BOOLS = (
     "fee_estimated",
@@ -39,24 +39,45 @@ _CURRENT_BOOLS = (
 )
 
 ALIVE_HOURS = 72  # a flight not seen for this long no longer counts as on offer in the history
-LATEST = "SELECT * FROM observations WHERE id IN (SELECT max(id) FROM observations GROUP BY key)"
 # Only the columns that decide whether a price changed: a full row of every observation is a lot
 # of memory once a run holds hundreds of thousands of flights.
-_STATE_COLUMNS = "id, key, run_id, miles, fees_minor, currency, fees_eur, fee_estimated, expired"
-LATEST_STATE = (
-    f"SELECT {_STATE_COLUMNS} FROM observations "
-    "WHERE id IN (SELECT max(id) FROM observations GROUP BY key)"
+_STATE_COLUMNS = (
+    "id, key, run_id, miles, fees_minor, currency, fees_eur, fee_estimated, expired, source"
 )
-# The state before the latest one, for keys that have two or more.
-# A window function, not `id NOT IN (SELECT max(id) ... GROUP BY key)`: Postgres cannot hash that
-# subquery once it outgrows work_mem (4 MB by default) and rescans it for every row, which took
-# hours on 450k observations.
-PREVIOUS = (
-    "SELECT key, miles, fees_minor, currency, fees_eur, fee_estimated, source FROM ("
-    "SELECT key, miles, fees_minor, currency, fees_eur, fee_estimated, source, "
-    "row_number() OVER (PARTITION BY key ORDER BY id DESC) AS rn FROM observations"
-    ") t WHERE rn = 2"
-)
+# Flights are looked up, and the table is read, in batches of this many: the whole table (or a
+# GROUP BY over all of it) in one query is what made the nightly run spill to disk and fill the
+# database's memory on Railway, where memory is the bill.
+BATCH = 2000
+FRESH_BATCH = 20000
+
+
+def _batches(items, size: int):
+    items = list(items)
+    for i in range(0, len(items), size):
+        yield items[i : i + size]
+
+
+def _states_for(store: Store, keys: Iterable[str]) -> dict[str, list]:
+    """Every stored state of the given flights, oldest first, read through `observations_key`."""
+    out: dict[str, list] = {}
+    for chunk in _batches(keys, BATCH):
+        marks = ",".join("?" * len(chunk))
+        for r in store.conn.execute(
+            f"SELECT {_STATE_COLUMNS} FROM observations WHERE key IN ({marks}) ORDER BY key, id",
+            chunk,
+        ):
+            out.setdefault(r["key"], []).append(r)
+    return out
+
+
+def latest_states(store: Store, keys: Iterable[str]) -> dict[str, object]:
+    """The newest stored state of each given flight; a flight never seen is left out."""
+    return {k: states[-1] for k, states in _states_for(store, keys).items()}
+
+
+def previous_states(store: Store, keys: Iterable[str]) -> dict[str, object]:
+    """The state before the newest one, for flights that have two or more."""
+    return {k: states[-2] for k, states in _states_for(store, keys).items() if len(states) > 1}
 
 
 def flight_key(s: Scored, default_source: str = "lufthansa") -> str:
@@ -112,41 +133,48 @@ def record_observations(
 ) -> dict[str, int]:
     """Fold a run's scored rows into `observations`. A flight whose price state is unchanged gets
     `last_seen` (and its details) refreshed; a changed one gets a new row, or, when the run itself
-    created the newest row, has that row replaced. Returns counts of new, changed and unchanged."""
+    created the newest row, has that row replaced. Returns counts of new, changed and unchanged.
+    Rows are handled `BATCH` at a time (one lookup and one write each), inside one transaction."""
     stamp = now.isoformat()
-    latest = {r["key"]: r for r in store.conn.execute(LATEST_STATE)}
-    insert, touch, replace = [], [], []
     counts = {"new": 0, "changed": 0, "unchanged": 0}
-    for s in rows:
-        if s.miles is None or not s.date:
-            continue
-        key = flight_key(s, default_source)
-        old = latest.get(key)
-        if old is not None and _same_state(old, s):
-            counts["unchanged"] += 1
-            touch.append(
-                (stamp, s.updated_at, *_detail_values(s), s.fees_minor, s.currency, old["id"])
-            )
-            continue
-        counts["new" if old is None else "changed"] += 1
-        values = (
-            *_detail_values(s),
-            s.miles,
-            s.fees_minor,
-            s.currency,
-            s.fees_eur,
-            int(s.fee_estimated),
-            int(s.expired),
-            s.updated_at,
-        )
-        if old is not None and old["run_id"] == run_id:
-            replace.append((stamp, *values, old["id"]))
-        else:
-            insert.append(
-                (key, run_id, stamp, stamp, s.origin, s.destination, s.date, s.cabin, *values)
-            )
     detail_set = ", ".join(f"{c}=?" for c in _DETAIL)
-    with store.conn:
+    state_set = ", ".join(f"{c}=?" for c in (*_STATE, "source_updated_at"))
+    cols = (
+        "key, run_id, first_seen, last_seen, origin, destination, date, cabin, "
+        + ", ".join(_DETAIL)
+        + ", "
+        + ", ".join((*_STATE, "source_updated_at"))
+    )
+    marks = ",".join("?" * (8 + len(_DETAIL) + len(_STATE) + 1))
+
+    def write(batch: list[tuple[str, Scored]]) -> None:
+        latest = latest_states(store, [key for key, _ in batch])
+        insert, touch, replace = [], [], []
+        for key, s in batch:
+            old = latest.get(key)
+            if old is not None and _same_state(old, s):
+                counts["unchanged"] += 1
+                touch.append(
+                    (stamp, s.updated_at, *_detail_values(s), s.fees_minor, s.currency, old["id"])
+                )
+                continue
+            counts["new" if old is None else "changed"] += 1
+            values = (
+                *_detail_values(s),
+                s.miles,
+                s.fees_minor,
+                s.currency,
+                s.fees_eur,
+                int(s.fee_estimated),
+                int(s.expired),
+                s.updated_at,
+            )
+            if old is not None and old["run_id"] == run_id:
+                replace.append((stamp, *values, old["id"]))
+            else:
+                insert.append(
+                    (key, run_id, stamp, stamp, s.origin, s.destination, s.date, s.cabin, *values)
+                )
         if touch:
             store.conn.executemany(
                 f"UPDATE observations SET last_seen=?, source_updated_at=?, {detail_set}, "
@@ -154,20 +182,24 @@ def record_observations(
                 touch,
             )
         if replace:
-            state_set = ", ".join(f"{c}=?" for c in (*_STATE, "source_updated_at"))
             store.conn.executemany(
                 f"UPDATE observations SET last_seen=?, {detail_set}, {state_set} WHERE id=?",
                 replace,
             )
         if insert:
-            cols = (
-                "key, run_id, first_seen, last_seen, origin, destination, date, cabin, "
-                + ", ".join(_DETAIL)
-                + ", "
-                + ", ".join((*_STATE, "source_updated_at"))
-            )
-            marks = ",".join("?" * (8 + len(_DETAIL) + len(_STATE) + 1))
             store.conn.executemany(f"INSERT INTO observations({cols}) VALUES ({marks})", insert)
+
+    with store.conn:
+        batch: list[tuple[str, Scored]] = []
+        for s in rows:
+            if s.miles is None or not s.date:
+                continue
+            batch.append((flight_key(s, default_source), s))
+            if len(batch) >= BATCH:
+                write(batch)
+                batch = []
+        if batch:
+            write(batch)
     return counts
 
 
@@ -228,38 +260,66 @@ def _total(r, cfg: Config) -> float | None:
     return _fees_total(r, cfg)[2]
 
 
-def fresh_observations(store: Store, cfg: Config, now: datetime) -> list:
+def iter_fresh_observations(store: Store, cfg: Config, now: datetime):
     """Newest state of every flight seen within `relative.history_days`, not yet flown, on a
-    program you can book (`bookable_programs`)."""
+    program you can book (`bookable_programs`), read `FRESH_BATCH` rows at a time by id. A flight's
+    newest state is the row with its highest id, found through `observations_key`; a GROUP BY over
+    the whole table would sort and hash all of it at once."""
     cutoff = (now - timedelta(days=cfg.relative.history_days)).isoformat()
     today = now.date().isoformat()
-    fresh = store.conn.execute(
-        f"{LATEST} AND last_seen >= ? AND COALESCE(date, '') >= ?", (cutoff, today)
-    )
-    return [r for r in fresh if cfg.is_bookable(r["source"])]
+    last_id = 0
+    while True:
+        batch = store.conn.execute(
+            "SELECT * FROM observations o WHERE o.id > ? AND o.last_seen >= ? "
+            "AND COALESCE(o.date, '') >= ? "
+            "AND o.id = (SELECT max(n.id) FROM observations n WHERE n.key = o.key) "
+            "ORDER BY o.id LIMIT ?",
+            (last_id, cutoff, today, FRESH_BATCH),
+        ).fetchall()
+        if not batch:
+            return
+        last_id = batch[-1]["id"]
+        for r in batch:
+            if cfg.is_bookable(r["source"]):
+                yield r
 
 
-def _previous_totals(
-    store: Store, cfg: Config, rows: list, run_id: int
-) -> dict[tuple, float | None] | None:
-    """What `diff.change_for` compares against: for a flight this run created or repriced, its
-    total before; for every other flight, its own total (so it reads as unchanged). A flight with
-    no earlier state is left out, which makes it New. None when nothing was observed before this
-    run."""
+def fresh_observations(store: Store, cfg: Config, now: datetime) -> list:
+    return list(iter_fresh_observations(store, cfg, now))
+
+
+def _fresh_scored(
+    store: Store, cfg: Config, now: datetime, run_id: int
+) -> tuple[list[Scored], dict[tuple, float | None] | None]:
+    """The fresh flights as unscored rows, and what `diff.change_for` compares against: for a
+    flight this run created or repriced, its total before; for every other flight, its own total
+    (so it reads as unchanged). A flight with no earlier state is left out, which makes it New.
+    The second is None when nothing was observed before this run. One pass, so the raw rows are
+    never all in memory next to the scored ones."""
+    current: list[Scored] = []
+    prev: dict[tuple, float | None] = {}
+    touched: dict[str, tuple] = {}  # key of a flight this run created or repriced -> its row key
+    for r in iter_fresh_observations(store, cfg, now):
+        s = _to_scored(r, cfg)
+        current.append(s)
+        s_key = (r["origin"], r["destination"], r["date"], r["cabin"], r["source"])
+        if r["run_id"] != run_id:
+            prev[s_key] = s.total_eur
+        else:
+            touched[r["key"]] = s_key
     before = store.conn.execute(
         "SELECT 1 FROM observations WHERE run_id < ? LIMIT 1", (run_id,)
     ).fetchone()
     if before is None:
-        return None
-    previous = {r["key"]: r for r in store.conn.execute(PREVIOUS).fetchall()}
-    prev: dict[tuple, float | None] = {}
-    for r in rows:
-        s_key = (r["origin"], r["destination"], r["date"], r["cabin"], r["source"])
-        if r["run_id"] != run_id:
-            prev[s_key] = _total(r, cfg)
-        elif r["key"] in previous:
-            prev[s_key] = _total(previous[r["key"]], cfg)
-    return prev
+        return current, None
+    for key, old in previous_states(store, touched).items():
+        prev[touched[key]] = _total(old, cfg)
+    return current, prev
+
+
+def _write_batches(rows: list[Scored], keys: dict, size: int = BATCH):
+    for chunk in _batches(rows, size):
+        yield [(keys[s.key], *column_values(s, CURRENT_COLUMNS)) for s in chunk]
 
 
 def rebuild_current(
@@ -272,17 +332,12 @@ def rebuild_current(
     """Score every fresh flight together and replace `current_offers` with the result. The usual
     price of a route is the median over the dates currently on offer (across dates)."""
     with phase("fresh observations") as p:
-        rows = fresh_observations(store, cfg, now)
-        p["n"] = len(rows)
-    with phase("convert observations") as p:
-        current = [_to_scored(r, cfg) for r in rows]
+        current, prev = _fresh_scored(store, cfg, now, run_id)
         p["n"] = len(current)
-    with phase("previous totals") as p:
-        prev = _previous_totals(store, cfg, rows, run_id)
-        p["n"] = len(prev or ())
     with phase("score rows") as p:
         scored = score_rows(current, [], cfg, fares, prev)
         p["n"] = len(scored)
+    del current, prev
     keys = {s.key: flight_key(s, cfg.source) for s in scored}
     with phase("write current_offers") as p:
         with store.conn:
@@ -292,11 +347,12 @@ def rebuild_current(
             store.conn.execute(
                 "TRUNCATE current_offers" if store.postgres else "DELETE FROM current_offers"
             )
-            store.conn.executemany(
-                f"INSERT INTO current_offers(key, {', '.join(CURRENT_COLUMNS)}) "
-                f"VALUES (?{',?' * len(CURRENT_COLUMNS)})",
-                [(keys[s.key], *column_values(s, CURRENT_COLUMNS)) for s in scored],
-            )
+            for chunk in _write_batches(scored, keys):
+                store.conn.executemany(
+                    f"INSERT INTO current_offers(key, {', '.join(CURRENT_COLUMNS)}) "
+                    f"VALUES (?{',?' * len(CURRENT_COLUMNS)})",
+                    chunk,
+                )
             _write_current_stats(store, scored, now)
         p["n"] = len(scored)
     return scored
@@ -431,7 +487,7 @@ def route_points(
     destination: str,
     cabin: str,
     now: datetime,
-    days: int = 180,
+    days: int = HISTORY_DAYS,
 ) -> list[dict]:
     """The route's price over time, one point per day: the cheapest and median total across the
     dates that were on offer at the end of that day (the latest state of each by then)."""
@@ -451,8 +507,13 @@ def route_points(
         end = min(datetime.combine(day, datetime.max.time(), tzinfo=now.tzinfo), now).isoformat()
         totals = []
         for rows in by_key.values():
+            last = rows[-1][0]
+            within = last["origin_region"] is not None and (
+                last["origin_region"] == last["destination_region"]
+            )
+            alive = max(ALIVE_HOURS, cfg.within_region_gap_hours()) if within else ALIVE_HOURS
             gone_after = (
-                datetime.fromisoformat(rows[-1][0]["last_seen"]) + timedelta(hours=ALIVE_HOURS)
+                datetime.fromisoformat(last["last_seen"]) + timedelta(hours=alive)
             ).isoformat()
             if not (rows[0][0]["first_seen"] <= end <= gone_after):
                 continue  # not seen yet, or not seen for a while by then

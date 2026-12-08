@@ -13,6 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 Region = Literal["North America", "South America", "Africa", "Asia", "Europe", "Oceania"]
 Cabin = Literal["economy", "premium", "business", "first"]
+Weekday = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+WEEKDAYS: tuple[str, ...] = Weekday.__args__  # type: ignore[attr-defined]  # date.weekday() order
 # The mileage programs seats.aero lists as a `source` (developers.seats.aero, Concepts). A program
 # outside this list is a typo, not a program, so config loading rejects it.
 SOURCES = frozenset(
@@ -286,6 +288,10 @@ class Config(_Model):
     fx_to_eur: dict[str, float] = {}
     date_window: DateWindow = DateWindow()
     region_pairs: list[RegionPair] = []
+    # Weekdays (UTC) on which a pair within one region, such as Asia to Asia, is scanned. It is the
+    # biggest part of a scan and its prices move slowly, so scanning it weekly keeps the database
+    # (and the Railway memory bill) smaller. Pairs between regions are scanned every run.
+    within_region_days: list[Weekday] = list(WEEKDAYS)
     subregions: dict[str, list[str]] = {}
     benchmarks: list[Benchmark] = []
     relative: Relative = Relative()
@@ -347,6 +353,21 @@ class Config(_Model):
         key = source or self.source
         program = self.programs.get(key)
         return key == self.source or bool(program and program.enabled)
+
+    def pair_due(self, pair: RegionPair, today: date) -> bool:
+        """Is this region pair scanned on `today`? Only a pair within one region is ever skipped."""
+        if pair.origin != pair.destination:
+            return True
+        return WEEKDAYS[today.weekday()] in self.within_region_days
+
+    def within_region_gap_hours(self) -> int:
+        """The longest a flight within one region goes unseen between two scans of it, plus a day:
+        how long the price history keeps counting such a flight as on offer."""
+        days = sorted(WEEKDAYS.index(d) for d in set(self.within_region_days))
+        if not days:
+            return 24 * 7
+        gaps = [(b - a) % 7 or 7 for a, b in zip(days, days[1:] + [days[0] + 7], strict=True)]
+        return (max(gaps) + 1) * 24
 
     def sources_for(self, pair: RegionPair) -> list[str]:
         """The programs to ask for one region pair, from `programs` alone. Between two regions:

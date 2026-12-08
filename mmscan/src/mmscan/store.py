@@ -237,6 +237,10 @@ def _add_source_columns(store: Store) -> None:
     store.conn.commit()
 
 
+# How long price history (`observations`, runs, API calls) is kept. The route charts show at most
+# this many days; a shorter history keeps the database, and the memory it fills, smaller.
+HISTORY_DAYS = 90
+
 # Tables `vacuum` may rewrite; names go into SQL, so they are checked against this list.
 VACUUM_TABLES = frozenset(
     "runs api_calls availabilities trip_fetches trips results price_checks observations "
@@ -649,7 +653,7 @@ class Store:
 
     def purge_older_than(
         self,
-        days: int = 180,
+        days: int = HISTORY_DAYS,
         now: datetime | None = None,
         detail_days: int = 14,
         trip_days: int = 30,

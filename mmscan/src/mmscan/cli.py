@@ -90,7 +90,7 @@ def check(
         return
     cap = _load(config).api.daily_call_cap if config.exists() else 300
     store = _store()
-    store.purge_older_than(180)
+    store.purge_older_than()
     run_id = store.start_run("check", "{}")
     try:
         client = Client.from_env(store, run_id, cap)
@@ -124,7 +124,7 @@ def scan(
         return
     store = _store()
     run_id = store.start_run("scan", cfg.model_dump_json())
-    store.purge_older_than(180)  # after start_run: the new run supersedes the last one's detail
+    store.purge_older_than()  # after start_run: the new run supersedes the last one's detail
     try:
         client = Client.from_env(store, run_id, cfg.api.daily_call_cap)
     except ApiError as e:
@@ -446,7 +446,7 @@ def run(
         return
     store = _store()
     run_id = store.start_run("run", _run_config_json(cfg))
-    store.purge_older_than(180)  # after start_run: the new run supersedes the last one's detail
+    store.purge_older_than()  # after start_run: the new run supersedes the last one's detail
     client = _client(store, run_id, cfg)
     status, stats = run_scan(client, store, cfg, run_id, today)
     for w in stats["warnings"]:
@@ -501,7 +501,7 @@ def watch(
         return
     store = _store()
     run_id = store.start_run("watch", cfg.model_dump_json())
-    store.purge_older_than(180)  # after start_run: the new run supersedes the last one's detail
+    store.purge_older_than()  # after start_run: the new run supersedes the last one's detail
     client = _client(store, run_id, cfg)
     status, stats = run_scan(client, store, cfg, run_id, today, watch_only=True)
     for w in stats["warnings"]:

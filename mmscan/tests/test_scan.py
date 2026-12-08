@@ -258,3 +258,31 @@ def test_watchlist_items_become_narrow_searches(default_config_dict):
     assert params["start_date"] == max(date(2026, 12, 1), TODAY).isoformat()
     assert params["end_date"] == "2026-12-20"
     assert params["sources"].split(",")[0] == cfg.source
+
+
+def test_within_region_pairs_follow_their_weekdays(default_config_dict):
+    pairs = [
+        {"origin": "Europe", "destination": "Asia"},
+        {"origin": "Asia", "destination": "Asia"},
+    ]
+    cfg = cfg_from(
+        default_config_dict,
+        region_pairs=pairs,
+        programs={"singapore": {"enabled": True, "within_region": True}},
+        within_region_days=["sun"],
+    )
+    sunday, monday = date(2026, 10, 11), date(2026, 10, 12)
+
+    def regions(day):
+        return {(p["origin_region"], p["destination_region"]) for _, p in region_requests(cfg, day)}
+
+    assert regions(sunday) == {("Europe", "Asia"), ("Asia", "Asia")}
+    assert regions(monday) == {("Europe", "Asia")}  # Asia to Asia waits for Sunday
+    assert cfg.within_region_gap_hours() == 8 * 24  # a week between scans, plus a day
+    every_day = cfg_from(
+        default_config_dict,
+        region_pairs=pairs,
+        within_region_days=["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+    )
+    assert every_day.within_region_gap_hours() == 2 * 24
+    assert every_day.pair_due(every_day.region_pairs[1], monday)
