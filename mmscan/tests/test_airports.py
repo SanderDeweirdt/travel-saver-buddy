@@ -31,3 +31,8 @@ def test_search_text_holds_city_name_country_and_code():
     text = airports.airport_search_text("SIN")
     assert "singapore" in text and "sin" in text
     assert airports.airport_search_text("XYZ") == "xyz"
+
+
+def test_search_text_ignores_accents():
+    text = airports.airport_search_text("HAN")
+    assert "hanoi" in text and "ha noi" in text

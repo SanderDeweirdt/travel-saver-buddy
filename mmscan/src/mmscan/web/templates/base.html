@@ -240,6 +240,8 @@ document.querySelectorAll("[data-swap]").forEach(btn => btn.addEventListener("cl
   [pair[0].input.value, pair[1].input.value] = [pair[1].input.value, pair[0].input.value];
 }));
 
+const plain = t => t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
 document.querySelectorAll(".combo").forEach(box => {
   const places = JSON.parse(box.dataset.places || "[]");
   const hidden = box.querySelector("input[type=hidden]");
@@ -251,8 +253,8 @@ document.querySelectorAll(".combo").forEach(box => {
   const close = () => { list.hidden = true; input.setAttribute("aria-expanded", "false"); active = -1; };
   const choose = p => { hidden.value = p.value; input.value = p.label; close(); };
   const render = () => {
-    const q = input.value.trim().toLowerCase();
-    shown = places.filter(p => !q || (p.label + " " + (p.search || "") + " " + p.value + " " + p.hint).toLowerCase().includes(q)).slice(0, 60);
+    const q = plain(input.value.trim());
+    shown = places.filter(p => !q || plain(p.label + " " + (p.search || "") + " " + p.value + " " + p.hint).includes(q)).slice(0, 60);
     list.innerHTML = "";
     let kind = null;
     shown.forEach((p, i) => {
@@ -272,6 +274,13 @@ document.querySelectorAll(".combo").forEach(box => {
     hidden.value = q === "" ? "" : (exact ? exact.value : input.value.trim());
     active = -1; render();
   });
+  const resolve = () => {
+    const q = plain(input.value.trim());
+    if (!q || places.some(p => p.value === hidden.value)) return;
+    const hits = places.filter(p => plain(p.label + " " + (p.search || "")).includes(q));
+    if (hits.length === 1) { hidden.value = hits[0].value; input.value = hits[0].label; }
+  };
+  box.resolve = resolve;
   input.addEventListener("focus", () => { input.select(); render(); });
   input.addEventListener("keydown", e => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -282,7 +291,9 @@ document.querySelectorAll(".combo").forEach(box => {
     else if (e.key === "Escape") close();
   });
   list.addEventListener("mousedown", e => { const li = e.target.closest("li[data-i]"); if (li) { e.preventDefault(); choose(shown[+li.dataset.i]); } });
-  input.addEventListener("blur", close);
+  input.addEventListener("blur", () => { resolve(); close(); });
+  const form = box.closest("form");
+  if (form) form.addEventListener("submit", resolve, true);
 });
 </script>
 </body>
