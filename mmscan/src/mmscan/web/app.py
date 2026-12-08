@@ -14,10 +14,10 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse,
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
+from mmscan.airports import place_name
 from mmscan.config import Config, ConfigError, load_config
 from mmscan.fares import CsvFareSource
 from mmscan.links import mm_link
-from mmscan.airports import place_name
 from mmscan.offers import ensure_current, rebuild_current
 from mmscan.report import DISCLAIMER, SHORTLIST_COLUMNS, row_values, shortlist, write_report
 from mmscan.store import FULL_RUNS, Store, read_overrides
