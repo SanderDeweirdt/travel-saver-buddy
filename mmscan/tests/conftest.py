@@ -44,6 +44,7 @@ TABLES = (
     "api_calls",
     "runs",
     "price_checks",
+    "settings",
 )
 
 

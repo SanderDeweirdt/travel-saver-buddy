@@ -7,6 +7,7 @@ fresh flight together and writes `current_offers`, the one table every page read
 
 from __future__ import annotations
 
+import json
 import statistics
 from bisect import bisect_right
 from collections.abc import Iterable
@@ -285,14 +286,52 @@ def rebuild_current(
     keys = {s.key: flight_key(s, cfg.source) for s in scored}
     with phase("write current_offers") as p:
         with store.conn:
-            store.conn.execute("DELETE FROM current_offers")
+            # TRUNCATE gives the table a fresh file; DELETE would leave every old row behind as a
+            # dead tuple for vacuum and keep the table about twice its live size. Postgres runs it
+            # inside the transaction, so readers see the old rows until this commit.
+            store.conn.execute(
+                "TRUNCATE current_offers" if store.postgres else "DELETE FROM current_offers"
+            )
             store.conn.executemany(
                 f"INSERT INTO current_offers(key, {', '.join(CURRENT_COLUMNS)}) "
                 f"VALUES (?{',?' * len(CURRENT_COLUMNS)})",
                 [(keys[s.key], *column_values(s, CURRENT_COLUMNS)) for s in scored],
             )
+            _write_current_stats(store, scored, now)
         p["n"] = len(scored)
     return scored
+
+
+STATS_KEY = "current_stats"
+
+
+def _write_current_stats(store: Store, scored: list[Scored], now: datetime) -> None:
+    """The few numbers every page shows about `current_offers`, saved next to it so a page does
+    not scan 480k rows for them: when a price was last confirmed, the flights and the routes."""
+    stats = {
+        "last_update": max((s.last_seen for s in scored if s.last_seen), default=None),
+        "flights": len(scored),
+        "routes": len({(s.origin, s.destination) for s in scored if s.origin is not None}),
+    }
+    store.conn.execute("DELETE FROM settings WHERE key = ?", (STATS_KEY,))
+    store.conn.execute(
+        "INSERT INTO settings(key, value, updated_at) VALUES (?, ?, ?)",
+        (STATS_KEY, json.dumps(stats), now.isoformat()),
+    )
+
+
+def current_stats(store: Store) -> dict | None:
+    """The numbers `rebuild_current` saved, or None when none were saved yet (a database not
+    rebuilt since this was added) or the table is missing in a database not yet migrated."""
+    try:
+        row = store.conn.execute(
+            "SELECT value FROM settings WHERE key = ?", (STATS_KEY,)
+        ).fetchone()
+    except Exception:
+        if store.postgres:
+            store.conn.rollback()
+        return None
+    return json.loads(row[0]) if row else None
 
 
 def ensure_current(
@@ -316,9 +355,21 @@ def _from_current_row(r) -> Scored:
     return Scored(**values)
 
 
-def load_current(store: Store) -> list[Scored]:
-    """The scored current offers, best first. Pages read this; it takes no run id."""
-    rows = store.conn.execute("SELECT * FROM current_offers").fetchall()
+def load_current(
+    store: Store,
+    *,
+    origin: str | None = None,
+    destination: str | None = None,
+    cabin: str | None = None,
+) -> list[Scored]:
+    """The scored current offers, best first. Pages read this; it takes no run id. Passing an
+    airport pair or a cabin reads only those rows, through the `current_offers_route` index."""
+    filters = [("origin", origin), ("destination", destination), ("cabin", cabin)]
+    given = [(col, v) for col, v in filters if v is not None]
+    where = [f"{col} = ?" for col, _ in given]
+    args = [v for _, v in given]
+    sql = "SELECT * FROM current_offers" + (f" WHERE {' AND '.join(where)}" if where else "")
+    rows = store.conn.execute(sql, args).fetchall()
     return sorted((_from_current_row(r) for r in rows), key=rank_key)
 
 

@@ -298,3 +298,64 @@ def test_previous_query_returns_the_second_newest_state_of_each_flight(backend_s
     _scan(store, cfg, NOW + timedelta(hours=3), [("b", "2026-12-11", 9000, 12900)])  # one state
     rows = store.conn.execute(PREVIOUS).fetchall()
     assert [(r["key"], r["miles"]) for r in rows] == [("MUC|SIN|2026-12-10|economy", 11000)]
+
+
+def test_rebuild_saves_the_numbers_the_pages_show(tmp_path, cfg):
+    from mmscan.offers import current_stats
+    from mmscan.web.queries import last_update, routes_view
+
+    store = Store(tmp_path / "db.sqlite")
+    assert current_stats(store) is None
+    _scan(store, cfg, NOW, [("a", "2026-12-10", 35000, 12900), ("b", "2026-12-11", 35000, 12900)])
+    later = NOW + timedelta(hours=1)
+    _scan(store, cfg, later, [("a", "2026-12-10", 35000, 12900)])
+    stats = current_stats(store)
+    assert stats["flights"] == len(load_current(store))
+    assert stats["last_update"] == later.isoformat()
+    assert last_update(store) == later.isoformat()
+    assert routes_view(store) == {"routes": stats["routes"], "flights": stats["flights"]}
+
+
+def test_page_numbers_fall_back_to_the_table_before_any_were_saved(tmp_path, cfg):
+    from mmscan.offers import current_stats
+    from mmscan.web.queries import last_update, routes_view
+
+    store = Store(tmp_path / "db.sqlite")
+    _scan(store, cfg, NOW, [("a", "2026-12-10", 35000, 12900)])
+    store.conn.execute("DELETE FROM settings WHERE key = 'current_stats'")
+    store.conn.commit()
+    assert current_stats(store) is None
+    assert last_update(store) == NOW.isoformat()
+    assert routes_view(store)["flights"] == 1
+
+
+def test_load_current_can_read_one_route_or_cabin(tmp_path, cfg):
+    store = Store(tmp_path / "db.sqlite")
+    _scan(store, cfg, NOW, [("a", "2026-12-10", 35000, 12900), ("b", "2026-12-11", 30000, 12900)])
+    everything = load_current(store)
+    first = everything[0]
+    only = load_current(
+        store, origin=first.origin, destination=first.destination, cabin=first.cabin
+    )
+    assert only == [
+        s
+        for s in everything
+        if (s.origin, s.destination, s.cabin) == (first.origin, first.destination, first.cabin)
+    ]
+    assert load_current(store, origin="NOPE") == []
+    assert load_current(store, cabin=first.cabin) == [
+        s for s in everything if s.cabin == first.cabin
+    ]
+
+
+def test_rebuild_replaces_the_table_on_both_backends(backend_store, cfg):
+    """Postgres empties the table with TRUNCATE inside the transaction; SQLite uses DELETE."""
+    from mmscan.offers import current_stats
+
+    store = backend_store
+    _scan(store, cfg, NOW, [("a", "2026-12-10", 35000, 12900), ("b", "2026-12-11", 35000, 12900)])
+    assert len(load_current(store)) == 2
+    later = NOW + timedelta(hours=1)
+    _scan(store, cfg, later, [("a", "2026-12-10", 35000, 12900)])
+    assert len(load_current(store)) == current_stats(store)["flights"]
+    assert current_stats(store)["last_update"] == later.isoformat()
