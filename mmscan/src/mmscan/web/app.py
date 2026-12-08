@@ -365,6 +365,7 @@ def create_app(settings: WebSettings) -> FastAPI:
         return {
             "items": view["items"],
             "places": view["places"],
+            "airports": [p for p in view["places"] if p["kind"] == "Airport"],
             "cabins": cfg.cabins,
             "sorts": queries.WATCH_SORTS,
             "f": f,

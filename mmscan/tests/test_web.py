@@ -643,3 +643,26 @@ def test_filters_have_one_swap_button_between_origin_and_destination(deals_clien
     assert page.count(button) == 1
     assert page.index('name="origin"') < page.index(button) < page.index('name="destination"')
     assert 'aria-label="Swap origin and destination"' in page
+
+
+def _add_form(page: str) -> str:
+    start = page.index('method="post" action="/watchlist"')
+    return page[start : page.index("</form>", start)]
+
+
+def test_watchlist_add_form_picks_airports_by_name_and_can_swap(client, db):
+    login(client)
+    form = _add_form(client.get("/watchlist").text)
+    assert form.count('class="combo"') == 2 and form.count('class="btn swap"') == 1
+    assert 'name="origin"' in form and 'name="destination"' in form
+    assert "Munich (MUC)" in form and "Singapore (SIN)" in form
+    assert "&#34;kind&#34;: &#34;Region&#34;" not in form  # airports only, no regions
+
+
+def test_watchlist_add_accepts_a_lower_case_code_and_refuses_a_city_name(client, db):
+    login(client)
+    assert _add(client, origin="fra", destination="SIN").status_code == 303
+    assert Store(db, readonly=True).watch_items()[0]["origin"] == "FRA"
+    refused = _add(client, origin="Frankfurt")
+    assert refused.status_code == 422
+    assert "From must be a three-letter airport code such as FRA" in refused.text

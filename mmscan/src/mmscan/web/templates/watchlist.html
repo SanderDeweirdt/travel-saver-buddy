@@ -11,10 +11,11 @@
   <ul style="margin:4px 0 0 18px;padding:0">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
 
 <form class="filters" method="post" action="/watchlist">
-  <label>From
-    <input name="origin" value="{{ form.origin }}" placeholder="FRA" maxlength="3" required pattern="[A-Za-z]{3}" autocapitalize="characters"></label>
-  <label>To
-    <input name="destination" value="{{ form.destination }}" placeholder="SIN" maxlength="3" required pattern="[A-Za-z]{3}" autocapitalize="characters"></label>
+  <div class="swap-pair">
+  {{ filters.place("origin", "From", form.origin, airports, "City or airport, e.g. Frankfurt") }}
+  {{ filters.swap() }}
+  {{ filters.place("destination", "To", form.destination, airports, "City or airport, e.g. Singapore") }}
+  </div>
   <label>Departure (earliest)
     <input type="date" name="date_from" value="{{ form.date_from }}" min="{{ today }}" required></label>
   <label>Departure (latest, optional)
