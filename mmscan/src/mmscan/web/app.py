@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import csv
 import io
+import os
 import tempfile
+from contextlib import closing
 from datetime import UTC, date, datetime
 from pathlib import Path
 from urllib.parse import quote
@@ -17,6 +19,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from mmscan.airports import place_name
 from mmscan.config import Config, ConfigError, load_config
 from mmscan.fares import CsvFareSource
+from mmscan.idle import IdleStopper
 from mmscan.links import mm_link
 from mmscan.offers import ensure_current, rebuild_current
 from mmscan.report import DISCLAIMER, SHORTLIST_COLUMNS, row_values, shortlist, write_report
@@ -60,7 +63,7 @@ def _fmt_time(ts: str | None) -> str:
         return ts
 
 
-def create_app(settings: WebSettings) -> FastAPI:
+def create_app(settings: WebSettings, control=None, start_idle_thread: bool = True) -> FastAPI:
     app = FastAPI(title="mmscan", docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(
         SessionMiddleware,
@@ -88,6 +91,22 @@ def create_app(settings: WebSettings) -> FastAPI:
         )
     finally:
         boot.close()
+
+    app.state.idle = None
+    if control is not None:  # Postgres is stopped when nobody uses the dashboard (see idle.py)
+        idle_minutes = float(os.environ.get("MMSCAN_DB_IDLE_MINUTES") or 15)
+        app.state.idle = IdleStopper(
+            control, lambda: closing(Store(settings.database)), idle_minutes * 60
+        )
+        app.state.idle.touch()  # start-up used the database: the idle clock starts now
+        if start_idle_thread:
+            app.state.idle.start()
+
+        @app.middleware("http")
+        async def _note_use(request: Request, call_next):
+            if request.url.path != "/healthz":
+                app.state.idle.touch()
+            return await call_next(request)
 
     def open_store():
         store = Store(settings.database, readonly=True)

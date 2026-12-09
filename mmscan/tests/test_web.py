@@ -666,3 +666,27 @@ def test_watchlist_add_accepts_a_lower_case_code_and_refuses_a_city_name(client,
     refused = _add(client, origin="Frankfurt")
     assert refused.status_code == 422
     assert "From must be a three-letter airport code such as FRA" in refused.text
+
+
+class _Control:
+    def is_running(self):
+        return True
+
+    def stop(self):
+        pass
+
+
+def test_dashboard_requests_keep_postgres_awake_but_health_checks_do_not(db):
+    settings = WebSettings(PASSWORD, "s" * 32, db, ROOT / "config.yaml", secure_cookies=True)
+    app = create_app(settings, control=_Control(), start_idle_thread=False)
+    c = TestClient(app, base_url="https://testserver")
+    stopper = app.state.idle
+    stopper._touched = False
+    c.get("/healthz")
+    assert stopper._touched is False
+    c.get("/login")
+    assert stopper._touched is True
+
+
+def test_without_a_railway_token_there_is_no_idle_stopper(client):
+    assert client.app.state.idle is None

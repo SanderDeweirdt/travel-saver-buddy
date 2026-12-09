@@ -15,6 +15,8 @@ import typer
 from mmscan.client import ApiError, Client
 from mmscan.config import Config, ConfigError, load_config
 from mmscan.db import is_postgres_url
+from mmscan.idle import release_database
+from mmscan.railway import RailwayControl
 from mmscan.store import FULL_RUNS, Store, read_overrides
 
 DB_PATH = Path("data/mmscan.db")
@@ -357,6 +359,27 @@ def deploy_pending() -> None:
     typer.echo(f"Deployment {deployment} has not scanned yet.")
 
 
+@app.command("release-db")
+def release_db() -> None:
+    """Stop the Postgres service (saves Railway memory costs) unless a scan is running or the
+    dashboard was used recently. cron.sh runs it after the scan; it never fails the scan."""
+    control = RailwayControl.from_env(os.environ)
+    if control is None:
+        typer.echo("RAILWAY_API_TOKEN and friends are not configured; Postgres stays on.")
+        return
+    window = float(os.environ.get("MMSCAN_DB_IDLE_MINUTES") or 15) * 60
+    try:
+        store = _store()
+        try:
+            outcome = release_database(store, control, datetime.now(UTC), window)
+        finally:
+            store.close()
+    except Exception as e:  # leaving Postgres on only costs money; the scan itself succeeded
+        typer.echo(f"Could not release the database: {e}")
+        return
+    typer.echo(f"Postgres: {outcome}.")
+
+
 @app.command()
 def vacuum(
     table: Annotated[
@@ -619,7 +642,7 @@ def web(
     from mmscan.web.settings import SettingsError, settings_from_env
 
     try:
-        application = create_app(settings_from_env())
+        application = create_app(settings_from_env(), control=RailwayControl.from_env(os.environ))
     except SettingsError as e:
         typer.echo(str(e), err=True)
         raise typer.Exit(2) from e

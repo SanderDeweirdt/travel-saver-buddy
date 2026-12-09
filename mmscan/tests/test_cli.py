@@ -55,3 +55,33 @@ def test_vacuum_command_runs_on_sqlite(tmp_path, monkeypatch):
     result = CliRunner().invoke(app, ["vacuum"])
     assert result.exit_code == 0, result.output
     assert "Vacuumed 1 table(s)" in result.output
+
+
+def test_release_db_stops_postgres_when_idle_and_never_fails_the_scan(tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+
+    from mmscan import cli
+    from mmscan.railway import RailwayControl
+
+    class Fake:
+        stopped = 0
+
+        def stop(self):
+            Fake.stopped += 1
+
+    monkeypatch.setattr(cli, "DB_PATH", tmp_path / "r.db")
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setattr(RailwayControl, "from_env", classmethod(lambda cls, env: None))
+    out = CliRunner().invoke(cli.app, ["release-db"])
+    assert out.exit_code == 0 and "not configured" in out.output  # no token: nothing happens
+
+    monkeypatch.setattr(RailwayControl, "from_env", classmethod(lambda cls, env: Fake()))
+    out = CliRunner().invoke(cli.app, ["release-db"])
+    assert out.exit_code == 0 and Fake.stopped == 1 and "stopped" in out.output
+
+    class Broken:
+        def stop(self):
+            raise RuntimeError("api down")
+
+    monkeypatch.setattr(RailwayControl, "from_env", classmethod(lambda cls, env: Broken()))
+    assert CliRunner().invoke(cli.app, ["release-db"]).exit_code == 0

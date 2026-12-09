@@ -121,6 +121,24 @@ Secrets never go in it.
 - [ ] **Quota** shows calls today below the cap.
 - [ ] **Settings** shows the scanner as Healthy and the USD rate as checked within 30 days (`usd_to_eur_date`).
 
+## Postgres on demand (optional, saves memory cost)
+
+Railway bills memory by the minute, and Postgres is only busy during the nightly scan and while the
+dashboard is used. With a Railway project token, mmscan stops the `Postgres` service when idle and
+starts it again when something connects:
+
+1. Railway project, **Settings**, **Tokens**, create a **project token** for `production`.
+2. On the **dashboard** and **scanner** services add: `RAILWAY_API_TOKEN` = that token and
+   `MMSCAN_DB_SERVICE_ID` = the Postgres service's ID (Postgres service, Settings, Service ID).
+   `RAILWAY_PROJECT_ID` and `RAILWAY_ENVIRONMENT_ID` are provided by Railway itself.
+3. Optional: `MMSCAN_DB_IDLE_MINUTES` (default 15).
+
+The scanner stops Postgres after its run unless the dashboard was used in the last 15 minutes; the
+dashboard stops it after 15 minutes without a page view (never while a scan runs). The first page
+after a quiet spell waits up to about three minutes while Postgres starts. Without the token
+nothing changes. The token can start and stop every service in the environment; keep it private.
+Design: `docs/superpowers/specs/2026-12-09-db-wake-on-demand-design.md`.
+
 ## Risks
 
 - **Cost:** Railway bills by usage. The cron service runs for a few minutes a day; the

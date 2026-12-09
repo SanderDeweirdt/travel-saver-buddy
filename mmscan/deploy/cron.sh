@@ -21,5 +21,9 @@ if [ "$(date -u +%d)" = "01" ] && [ "$(date -u +%H)" = "00" ]; then
     timeout 20m mmscan vacuum || rc=1
 fi
 
+# Stop Postgres to save Railway memory costs, unless the dashboard is in use (needs the Railway
+# token; does nothing without it, and never fails the scan).
+mmscan release-db || true
+
 rm -rf "$report_dir"
 exit "$rc"

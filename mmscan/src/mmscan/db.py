@@ -8,6 +8,8 @@ statements serves both backends.
 
 from __future__ import annotations
 
+import logging
+import os
 import re
 import time
 from collections.abc import Iterable, Sequence
@@ -15,6 +17,8 @@ from functools import lru_cache
 from typing import Any
 
 import psycopg
+
+log = logging.getLogger("mmscan.db")
 
 # Conflict targets for INSERT OR REPLACE, which has no Postgres spelling.
 PRIMARY_KEYS = {
@@ -78,13 +82,35 @@ CONNECT_ATTEMPTS = 6
 CONNECT_WAIT_SECONDS = 10  # a database that sleeps when idle takes a moment to wake on first use
 
 
+WAKE_ATTEMPTS = 18  # about three minutes: Railway needs a while to start a stopped Postgres
+
+
+def wake_control():
+    """The Railway control, or None when no token is configured (nothing is ever started)."""
+    from mmscan.railway import RailwayControl
+
+    return RailwayControl.from_env(os.environ)
+
+
 def _connect(url: str):
-    """Connect, retrying while the database is waking up. Every other error is raised at once."""
-    for attempt in range(1, CONNECT_ATTEMPTS + 1):
+    """Connect, retrying while the database is waking up. Every other error is raised at once.
+
+    With a Railway token configured, the first failure also asks Railway to start Postgres (it may
+    be stopped to save memory) and waits longer."""
+    attempts = CONNECT_ATTEMPTS
+    for attempt in range(1, WAKE_ATTEMPTS + 1):
         try:
             return psycopg.connect(url, row_factory=_row_factory, connect_timeout=30)
         except psycopg.OperationalError:
-            if attempt == CONNECT_ATTEMPTS:
+            if attempt == 1:
+                control = wake_control()
+                if control is not None:
+                    attempts = WAKE_ATTEMPTS
+                    try:
+                        control.start()
+                    except Exception as e:  # the connection error is the one to report
+                        log.warning("could not start Postgres: %s", e)
+            if attempt >= attempts:
                 raise
             time.sleep(CONNECT_WAIT_SECONDS)
 
